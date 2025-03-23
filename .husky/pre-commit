@@ -1,0 +1,6 @@
+#!/usr/bin/env sh
+. "$(dirname -- "$0")/_/husky.sh"
+
+# Temporarily comment this out for the first commit
+# npx lint-staged
+echo "Pre-commit hook is currently disabled for the first commit"

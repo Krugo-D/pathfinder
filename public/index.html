@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pathfinder LLM Router Demo</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        h1 {
+            color: #2c3e50;
+            margin-bottom: 30px;
+        }
+        .container {
+            background-color: white;
+            border-radius: 8px;
+            padding: 30px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+        }
+        .form-group {
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 600;
+        }
+        textarea, input[type="text"], select {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 16px;
+            box-sizing: border-box;
+        }
+        button {
+            background-color: #3498db;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            font-size: 16px;
+            cursor: pointer;
+            border-radius: 4px;
+            transition: background-color 0.2s;
+        }
+        button:hover {
+            background-color: #2980b9;
+        }
+        .result {
+            margin-top: 30px;
+            background-color: #f9f9f9;
+            border-left: 4px solid #3498db;
+            padding: 15px;
+            border-radius: 4px;
+            white-space: pre-wrap;
+        }
+        .metrics {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            margin-top: 15px;
+        }
+        .metric {
+            background-color: #ecf0f1;
+            padding: 10px 15px;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        .error {
+            color: #e74c3c;
+            padding: 10px;
+            background-color: #fadbd8;
+            border-radius: 4px;
+            margin-top: 15px;
+        }
+        .customer-select {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Pathfinder LLM Router Demo</h1>
+        
+        <div class="form-group">
+            <label for="customer">Select Customer:</label>
+            <select id="customer">
+                <option value="path-acme1234567890">ACME Corp (Default: local-mock-model)</option>
+                <option value="path-finance1234567890">Finance Plus (Default: venice, privacy sensitive)</option>
+                <option value="path-techinnovators1234567890">Tech Innovators (Default: Mixtral, all models allowed)</option>
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label for="prompt">Enter your prompt:</label>
+            <textarea id="prompt" rows="5" placeholder="Type your prompt here..."></textarea>
+        </div>
+        
+        <button id="submit">Generate Response</button>
+        
+        <div id="loading" style="display: none; margin-top: 20px;">Processing request...</div>
+        
+        <div id="result-container" style="display: none;">
+            <div class="result" id="result"></div>
+            <div class="metrics" id="metrics"></div>
+        </div>
+        
+        <div id="error" class="error" style="display: none;"></div>
+    </div>
+
+    <script>
+        document.getElementById('submit').addEventListener('click', async () => {
+            const promptText = document.getElementById('prompt').value.trim();
+            const customerApiKey = document.getElementById('customer').value;
+            
+            if (!promptText) {
+                showError('Please enter a prompt');
+                return;
+            }
+            
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('result-container').style.display = 'none';
+            document.getElementById('error').style.display = 'none';
+            
+            try {
+                // Always use the business endpoint with customer API key
+                const endpoint = '/router/complete';
+                const payload = { prompt: promptText };
+                
+                const headers = {
+                    'Content-Type': 'application/json',
+                    'x-api-key': customerApiKey
+                };
+                
+                const response = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: headers,
+                    body: JSON.stringify(payload)
+                });
+                
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    throw new Error(errorData.message || 'Error processing request');
+                }
+                
+                const data = await response.json();
+                
+                // Display the result
+                document.getElementById('result').textContent = data.response;
+                
+                // Display metrics
+                const metricsContainer = document.getElementById('metrics');
+                metricsContainer.innerHTML = '';
+                
+                // Create metrics
+                const metrics = [
+                    { label: 'Model Used', value: data.model },
+                    { label: 'Prompt Tokens', value: data.usage?.promptTokens || data.tokenUsage?.promptTokens },
+                    { label: 'Completion Tokens', value: data.usage?.completionTokens || data.tokenUsage?.completionTokens },
+                    { label: 'Total Tokens', value: data.usage?.totalTokens || data.tokenUsage?.totalTokens },
+                    { label: 'Cost', value: formatCost(data.usage?.actualCost || data.cost) },
+                ];
+                
+                if (data.usage?.savings || data.potentialSavings) {
+                    metrics.push({ label: 'Savings', value: formatCost(data.usage?.savings || data.potentialSavings) });
+                }
+                
+                metrics.forEach(metric => {
+                    const metricEl = document.createElement('div');
+                    metricEl.className = 'metric';
+                    metricEl.textContent = `${metric.label}: ${metric.value}`;
+                    metricsContainer.appendChild(metricEl);
+                });
+                
+                document.getElementById('result-container').style.display = 'block';
+            } catch (error) {
+                showError(error.message);
+            } finally {
+                document.getElementById('loading').style.display = 'none';
+            }
+        });
+        
+        function showError(message) {
+            const errorEl = document.getElementById('error');
+            errorEl.textContent = message;
+            errorEl.style.display = 'block';
+        }
+        
+        function formatCost(cost) {
+            return cost ? `$${parseFloat(cost).toFixed(6)}` : 'N/A';
+        }
+    </script>
+</body>
+</html> 

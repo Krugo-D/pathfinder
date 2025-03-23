@@ -1,0 +1,1 @@
+const axios = require('axios'); console.log('Running tests...'); axios.get('http://localhost:3000/admin/models').then(response => { console.log(`Model Registry Status: ${response.data.length} models found`); }).catch(error => { console.error('Error connecting to API:', error.message); });
