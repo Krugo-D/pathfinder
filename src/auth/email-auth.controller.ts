@@ -59,11 +59,14 @@ export class EmailAuthController {
     const result = await this.authService.verifyOtpAndLogin(email, otp, name);
 
     if (!result.success) {
-      throw new HttpException(result.message, HttpStatus.UNAUTHORIZED);
+      throw new HttpException(
+        result.message || "Authentication failed",
+        HttpStatus.UNAUTHORIZED
+      );
     }
 
     // Set JWT token as HTTP-only cookie in production
-    if (process.env.NODE_ENV === "production") {
+    if (process.env.NODE_ENV === "production" && result.token) {
       res.cookie("auth_token", result.token, {
         httpOnly: true,
         secure: true,

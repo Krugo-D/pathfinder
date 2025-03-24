@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { Injectable } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
 import { LLMProvider, LLMResponse } from "../interfaces/llm-provider.interface";
 
 @Injectable()
@@ -7,8 +8,9 @@ export class AnthropicService implements LLMProvider {
   private readonly defaultApiKey: string;
   private readonly MODEL = "claude-3-sonnet-20240229";
 
-  constructor() {
-    this.defaultApiKey = process.env.ANTHROPIC_API_KEY;
+  constructor(private readonly configService: ConfigService) {
+    // Initialize default API key from environment variables
+    this.defaultApiKey = process.env.ANTHROPIC_API_KEY || "";
   }
 
   async generateCompletion(

@@ -66,7 +66,7 @@ export class OtpService {
   }
 
   // Verify the OTP for the given email
-  verifyOtp(email: string, otp: string): boolean {
+  async verifyOtp(email: string, otp: string): Promise<boolean> {
     const storedData = this.otpStore.get(email);
 
     // Check if OTP exists and hasn't expired

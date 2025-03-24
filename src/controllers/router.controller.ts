@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Headers,
+  InternalServerErrorException,
   Post,
   Req,
   UnauthorizedException,
@@ -293,5 +294,53 @@ export class RouterController {
       (promptTokens / 1000) * modelCosts.inputRate +
       (completionTokens / 1000) * modelCosts.outputRate
     );
+  }
+
+  // Handle legacy API routes for compatibility
+  @Post("/api/route")
+  async legacyRoutePrompt(
+    @Body() request: LegacyRouterRequest,
+    @Req() req: any
+  ): Promise<LegacyRouterResponse> {
+    try {
+      const { prompt, userContext, options } = request;
+      let apiKey = request.apiKey;
+
+      // Legacy auth - try to get API key from the Authorization header
+      if (!apiKey) {
+        const authHeader = req.headers.authorization;
+        if (authHeader && authHeader.startsWith("Bearer ")) {
+          apiKey = authHeader.slice(7).trim() || undefined;
+        }
+      }
+
+      // Convert input to new format
+      const routeRequest: RouterRequest = {
+        prompt,
+        userContext,
+        options: {
+          ...options,
+          apiKey: apiKey || undefined,
+        },
+      };
+
+      // Process the request using our new router
+      const response = await this.userRouteRequest(req, routeRequest);
+
+      // Get customer ID from the request
+      const customerId = req.user?.userId || "anonymous";
+      const customer =
+        await this.customerService.getOrCreateCustomer(customerId);
+
+      // Format in legacy response structure
+      return {
+        ...response,
+        customerId: customer.customerId,
+      };
+    } catch (error) {
+      // Handle errors
+      console.error("Legacy router error:", error);
+      throw new InternalServerErrorException("Error routing prompt");
+    }
   }
 }

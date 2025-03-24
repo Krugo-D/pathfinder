@@ -152,4 +152,50 @@ export class UsersService {
 
     return providerKey.key;
   }
+
+  // Update a user's information
+  async updateUser(userId: string, updateData: Partial<User>): Promise<User> {
+    try {
+      const user = await this.findById(userId);
+      if (!user) {
+        throw new Error(`User with ID ${userId} not found`);
+      }
+
+      // Update the user properties
+      Object.assign(user, updateData);
+
+      // Save the changes
+      if (user.save) {
+        await user.save();
+      } else {
+        // Fallback if save method is not available
+        await this.userModel.updateOne({ _id: userId }, updateData);
+      }
+
+      return user;
+    } catch (error) {
+      throw new Error(`Failed to update user: ${error.message}`);
+    }
+  }
+
+  // Delete an LLM key
+  async deleteLLMKey(userId: string, keyId: string): Promise<void> {
+    const user = await this.findById(userId);
+    if (!user) {
+      throw new Error(`User with ID ${userId} not found`);
+    }
+
+    // Filter out the key to delete
+    user.llmKeys = user.llmKeys.filter((key) => key._id?.toString() !== keyId);
+
+    // Save the changes
+    if (user.save) {
+      await user.save();
+    } else {
+      await this.userModel.updateOne(
+        { _id: userId },
+        { $set: { llmKeys: user.llmKeys } }
+      );
+    }
+  }
 }

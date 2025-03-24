@@ -8,8 +8,9 @@ export class OpenAIService implements LLMProvider {
   private readonly logger = new Logger(OpenAIService.name);
   private readonly defaultApiKey: string;
 
-  constructor(private configService: ConfigService) {
-    this.defaultApiKey = this.configService.get<string>("OPENAI_API_KEY");
+  constructor(private readonly configService: ConfigService) {
+    // Initialize default API key from environment variables
+    this.defaultApiKey = this.configService.get<string>("OPENAI_API_KEY") || "";
     if (!this.defaultApiKey) {
       this.logger.warn("OpenAI default API key not provided");
     } else {
