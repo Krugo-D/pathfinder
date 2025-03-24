@@ -4,22 +4,26 @@ import { LLMProvider, LLMResponse } from "../interfaces/llm-provider.interface";
 
 @Injectable()
 export class AnthropicService implements LLMProvider {
-  private anthropic: Anthropic;
+  private readonly defaultApiKey: string;
   private readonly MODEL = "claude-3-sonnet-20240229";
 
   constructor() {
-    this.anthropic = new Anthropic({
-      apiKey: process.env.ANTHROPIC_API_KEY,
-    });
+    this.defaultApiKey = process.env.ANTHROPIC_API_KEY;
   }
 
   async generateCompletion(
     prompt: string,
     maxTokens?: number,
-    temperature?: number
+    temperature?: number,
+    apiKey?: string
   ): Promise<LLMResponse> {
     try {
-      const completion = await this.anthropic.messages.create({
+      // Create a client instance with the provided API key or fallback to default
+      const anthropic = new Anthropic({
+        apiKey: apiKey || this.defaultApiKey,
+      });
+
+      const completion = await anthropic.messages.create({
         model: this.MODEL,
         max_tokens: maxTokens || 1024,
         temperature: temperature || 0.7,
@@ -35,6 +39,7 @@ export class AnthropicService implements LLMProvider {
           total_tokens:
             completion.usage.input_tokens + completion.usage.output_tokens,
         },
+        model: this.MODEL,
       };
     } catch (error) {
       console.error("Anthropic API Error:", error);

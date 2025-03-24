@@ -168,34 +168,126 @@ export class ModelRegistryService {
     return this.getMostCostEffectiveModelForTask(task);
   }
 
-  // Benchmark detection for routing
-  async getModelForPrompt(
+  // New method for routing analysis with provider selection
+  async analyzePrompt(
     prompt: string,
-    originalModel: string
-  ): Promise<{ model: string; reason: string }> {
+    userContext?: string
+  ): Promise<{
+    provider: string;
+    model: string;
+    confidence: number;
+    explanation: string;
+  }> {
     // Check if the prompt contains sensitive content
     const containsSensitiveInfo = this.checkForSensitiveInfo(prompt);
     if (containsSensitiveInfo) {
-      return { model: "Venice", reason: "Contains sensitive information" };
+      return {
+        provider: "openai", // Default to OpenAI for sensitive info
+        model: "gpt-4",
+        confidence: 0.9,
+        explanation: "Contains sensitive information, using most secure model",
+      };
     }
 
     // Detect task type
     const taskType = this.detectTaskType(prompt);
 
+    // Match task to provider capabilities
     if (taskType) {
-      // Get the best cost-effective model for the task
-      const modelResult = await this.getMostCostEffectiveModelForTask(taskType);
+      switch (taskType) {
+        case "humaneval":
+          // Code-related task - OpenAI is good at this
+          return {
+            provider: "openai",
+            model: "gpt-4",
+            confidence: 0.85,
+            explanation: "Code-related task detected, routing to OpenAI GPT-4",
+          };
 
-      if (modelResult) {
-        return {
-          model: modelResult.model.modelId,
-          reason: `Task identified as ${taskType}, routing to cost-effective model`,
-        };
+        case "gsm8k":
+          // Math-related task - Claude is good at this
+          return {
+            provider: "anthropic",
+            model: "claude-3-opus",
+            confidence: 0.8,
+            explanation: "Math problem detected, routing to Anthropic Claude-3",
+          };
+
+        case "hellaswag":
+          // Creative writing task - varies based on specific patterns
+          if (
+            prompt.toLowerCase().includes("creative") ||
+            prompt.toLowerCase().includes("fiction")
+          ) {
+            return {
+              provider: "anthropic",
+              model: "claude-3-sonnet",
+              confidence: 0.75,
+              explanation:
+                "Creative writing task, routing to Anthropic Claude-3 Sonnet",
+            };
+          }
+          return {
+            provider: "openai",
+            model: "gpt-3.5-turbo",
+            confidence: 0.7,
+            explanation:
+              "General writing task, routing to cost-effective OpenAI model",
+          };
+
+        case "mmlu":
+          // Knowledge-heavy task - GPT-4 tends to perform best
+          return {
+            provider: "openai",
+            model: "gpt-4",
+            confidence: 0.9,
+            explanation:
+              "Knowledge-intensive task detected, routing to OpenAI GPT-4",
+          };
+
+        default:
+          // Unknown task type
+          break;
       }
     }
 
-    // Default to the original model if no better alternative found
-    return { model: originalModel, reason: "No better alternative found" };
+    // Analyze for special keywords that might inform provider choice
+    if (
+      prompt.toLowerCase().includes("creative") ||
+      prompt.toLowerCase().includes("story") ||
+      prompt.toLowerCase().includes("imaginative")
+    ) {
+      return {
+        provider: "anthropic",
+        model: "claude-3-sonnet",
+        confidence: 0.65,
+        explanation: "Creative content requested, routing to Anthropic Claude",
+      };
+    }
+
+    // Check for programming/code tasks that weren't caught by taskType
+    if (
+      prompt.toLowerCase().includes("code") ||
+      prompt.toLowerCase().includes("function") ||
+      prompt.toLowerCase().includes("program") ||
+      prompt.toLowerCase().includes("debug")
+    ) {
+      return {
+        provider: "openai",
+        model: "gpt-4",
+        confidence: 0.8,
+        explanation: "Programming task detected, routing to OpenAI GPT-4",
+      };
+    }
+
+    // Default to the most versatile model if no specific pattern is matched
+    return {
+      provider: "openai",
+      model: "gpt-3.5-turbo",
+      confidence: 0.6,
+      explanation:
+        "No specific pattern detected, using versatile default model",
+    };
   }
 
   private checkForSensitiveInfo(prompt: string): boolean {

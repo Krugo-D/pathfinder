@@ -5,26 +5,15 @@ import { LLMProvider } from "../interfaces/llm-provider.interface";
 
 @Injectable()
 export class OpenAIService implements LLMProvider {
-  private readonly openai?: OpenAI;
   private readonly logger = new Logger(OpenAIService.name);
-  private readonly isEnabled: boolean;
+  private readonly defaultApiKey: string;
 
   constructor(private configService: ConfigService) {
-    const apiKey = this.configService.get<string>("OPENAI_API_KEY");
-    this.isEnabled = !!apiKey;
-
-    if (this.isEnabled) {
-      try {
-        this.openai = new OpenAI({ apiKey });
-        this.logger.log("OpenAI service initialized successfully");
-      } catch (error) {
-        this.logger.error(
-          `Failed to initialize OpenAI client: ${error.message}`
-        );
-        this.isEnabled = false;
-      }
+    this.defaultApiKey = this.configService.get<string>("OPENAI_API_KEY");
+    if (!this.defaultApiKey) {
+      this.logger.warn("OpenAI default API key not provided");
     } else {
-      this.logger.warn("OpenAI service disabled: API key not provided");
+      this.logger.log("OpenAI service initialized with default API key");
     }
   }
 
@@ -32,10 +21,14 @@ export class OpenAIService implements LLMProvider {
     prompt: string,
     maxTokens: number = 500,
     temperature: number = 0.7,
-    model: string = "gpt-3.5-turbo"
-  ): Promise<{ text: string; usage: any }> {
-    if (!this.isEnabled || !this.openai) {
-      this.logger.warn("OpenAI service is disabled, returning mock response");
+    model: string = "gpt-3.5-turbo",
+    apiKey?: string
+  ): Promise<{ text: string; usage: any; model?: string }> {
+    // Use provided API key or fallback to default
+    const key = apiKey || this.defaultApiKey;
+
+    if (!key) {
+      this.logger.warn("No OpenAI API key available, returning mock response");
       return {
         text: "OpenAI service is not configured. This is a mock response.",
         usage: {
@@ -43,11 +36,15 @@ export class OpenAIService implements LLMProvider {
           completion_tokens: 20,
           total_tokens: prompt.length / 4 + 20,
         },
+        model: model,
       };
     }
 
     try {
-      const completion = await this.openai.chat.completions.create({
+      // Create a new OpenAI client instance with the API key
+      const openai = new OpenAI({ apiKey: key });
+
+      const completion = await openai.chat.completions.create({
         model,
         messages: [{ role: "user", content: prompt }],
         max_tokens: maxTokens,
@@ -57,6 +54,7 @@ export class OpenAIService implements LLMProvider {
       return {
         text: completion.choices[0]?.message?.content || "",
         usage: completion.usage,
+        model: completion.model,
       };
     } catch (error) {
       this.logger.error(`Error calling OpenAI API: ${error.message}`);
