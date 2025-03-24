@@ -7,7 +7,8 @@ interface CreateUserDto {
   email: string;
   name: string;
   picture?: string;
-  googleId: string;
+  googleId?: string;
+  emailVerified?: boolean;
 }
 
 interface LLMKeyDto {
@@ -34,6 +35,29 @@ export class UsersService {
   async create(createUserDto: CreateUserDto): Promise<User> {
     const newUser = new this.userModel(createUserDto);
     return newUser.save();
+  }
+
+  async createOrUpdateWithEmail(email: string, name: string): Promise<User> {
+    // Check if user exists by email
+    const user = await this.findByEmail(email);
+
+    if (user) {
+      // User exists, update emailVerified to true if it's not already
+      if (!user.emailVerified) {
+        user.emailVerified = true;
+        await user.save();
+      }
+      return user;
+    }
+
+    // Create new user with email
+    const createUserDto: CreateUserDto = {
+      email,
+      name: name || email.split("@")[0], // Use part before @ as name if not provided
+      emailVerified: true,
+    };
+
+    return this.create(createUserDto);
   }
 
   async addLLMKey(userId: string, keyData: LLMKeyDto): Promise<User> {

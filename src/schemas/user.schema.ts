@@ -29,8 +29,11 @@ export class User {
   @Prop()
   picture: string;
 
-  @Prop({ required: true, unique: true })
+  @Prop({ unique: true, sparse: true })
   googleId: string;
+
+  @Prop({ default: false })
+  emailVerified: boolean;
 
   @Prop()
   preferredProvider: string;
