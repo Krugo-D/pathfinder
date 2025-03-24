@@ -50,7 +50,7 @@ export class UsersService {
         } else {
           await this.userModel.updateOne(
             { _id: user._id },
-            { emailVerified: true }
+            { $set: { emailVerified: true } }
           );
         }
       }
@@ -249,5 +249,25 @@ export class UsersService {
     }
 
     return user;
+  }
+
+  async getLLMKey(userId: string, keyId: string): Promise<string> {
+    const user = await this.findById(userId);
+    if (!user) {
+      throw new Error(`User with ID ${userId} not found`);
+    }
+
+    // Find the key by ID with proper type checking
+    const providerKey = user.llmKeys.find((key) => {
+      // Handle case where key._id might be undefined
+      if (!key._id) return false;
+      return key._id.toString() === keyId;
+    });
+
+    if (!providerKey) {
+      throw new Error(`LLM key with ID ${keyId} not found`);
+    }
+
+    return providerKey.key;
   }
 }

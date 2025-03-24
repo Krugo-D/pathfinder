@@ -8,6 +8,7 @@ import {
   UnauthorizedException,
   UseGuards,
 } from "@nestjs/common";
+import { Request as ExpressRequest } from "express";
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard";
 import { AnthropicService } from "../services/anthropic.service";
 import { CustomerService } from "../services/customer.service";
@@ -67,6 +68,13 @@ interface RouteResponse {
     selectedModel: string;
     confidence: number;
     reasoning: string;
+  };
+}
+
+// Define a type-safe extended Request type that includes user property
+interface TypedRequest extends ExpressRequest {
+  user?: {
+    userId?: string;
   };
 }
 
@@ -307,11 +315,11 @@ export class RouterController {
     );
   }
 
-  // Fix the legacyRoutePrompt method
+  // Update the method signature to use the typed request
   @Post("/api/route")
   async legacyRoutePrompt(
     @Body() request: LegacyRouterRequest,
-    @Req() req: any
+    @Req() req: TypedRequest
   ): Promise<LegacyRouterResponse> {
     try {
       const { prompt } = request;
@@ -320,10 +328,9 @@ export class RouterController {
       let apiKey = request.apiKey || undefined;
 
       // Legacy auth - try to get API key from the Authorization header
-      if (!apiKey && req.headers && req.headers.authorization) {
+      if (!apiKey && req.headers && "authorization" in req.headers) {
         const authHeader = req.headers.authorization;
         if (
-          authHeader &&
           typeof authHeader === "string" &&
           authHeader.startsWith("Bearer ")
         ) {

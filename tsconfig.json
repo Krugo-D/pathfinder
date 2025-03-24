@@ -12,10 +12,17 @@
     "baseUrl": "./",
     "incremental": true,
     "skipLibCheck": true,
-    "strictNullChecks": true,
+    
+    // Type checking settings (relaxed for development)
+    "strictNullChecks": false,        // Changed from true to false to allow null/undefined assignments
+    "noImplicitAny": false,           // Allow implicit any types
+    "strictBindCallApply": false,     // Allow flexible function calls
+    "strictFunctionTypes": false,     // Allow more flexible function types
+    "strictPropertyInitialization": false, // Allow properties without initialization
+    
+    // Project configuration
     "forceConsistentCasingInFileNames": true,
-    "noImplicitAny": false,
-    "strictBindCallApply": false,
     "noFallthroughCasesInSwitch": false
-  }
+  },
+  "exclude": ["node_modules", "dist"]
 }

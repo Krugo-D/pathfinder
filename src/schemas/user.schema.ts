@@ -2,10 +2,11 @@ import { Prop, Schema, SchemaFactory } from "@nestjs/mongoose";
 import * as crypto from "crypto";
 import { Document, SaveOptions, Types } from "mongoose";
 
-export type UserDocument = User & Document;
+export interface UserDocument extends User, Document {}
 
 @Schema({ timestamps: true })
 export class LLMKey {
+  @Prop({ type: Types.ObjectId, auto: true })
   _id?: Types.ObjectId;
 
   @Prop({ required: true })
@@ -25,6 +26,7 @@ export const LLMKeySchema = SchemaFactory.createForClass(LLMKey);
 
 @Schema({ timestamps: true })
 export class User {
+  @Prop({ type: Types.ObjectId, auto: true })
   _id?: Types.ObjectId;
 
   @Prop({ required: true, unique: true })
@@ -48,11 +50,16 @@ export class User {
   @Prop({ type: [LLMKeySchema], default: [] })
   llmKeys: LLMKey[];
 
-  // Add methods from Document interface that we use
+  // Document methods that might be available
   save?(options?: SaveOptions): Promise<this>;
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);
+
+// Add virtual and methods programmatically if needed
+UserSchema.virtual("id").get(function () {
+  return this._id?.toString();
+});
 
 // Encryption functions for API keys
 function encryptApiKey(key: string): string {
