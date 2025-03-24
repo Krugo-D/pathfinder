@@ -1,116 +1,128 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Logger, UnauthorizedException } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
-import { User } from "../schemas/user.schema";
-import { UsersService } from "../users/users.service";
+import { InjectModel } from "@nestjs/mongoose";
+import { Model } from "mongoose";
+import { User, UserDocument } from "../schemas/user.schema";
 import { OtpService } from "./services/otp.service";
-
-// Define a type for Google profile
-interface GoogleProfile {
-  email: string;
-  name: string;
-  picture: string;
-  id: string;
-}
-
-// Define a type for the verification result
-interface OtpVerificationResult {
-  success: boolean;
-  message?: string;
-  token?: string;
-  user?: ReturnType<AuthService["formatUserResponse"]>;
-}
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
-    private readonly usersService: UsersService,
-    private readonly jwtService: JwtService,
-    private readonly otpService: OtpService
+    @InjectModel(User.name) private userModel: Model<UserDocument>,
+    private jwtService: JwtService,
+    private otpService: OtpService
   ) {}
 
-  async validateGoogleUser(profile: GoogleProfile): Promise<User> {
-    const { email, name, picture, id } = profile;
+  /**
+   * Send a login OTP to the user's email
+   */
+  async sendLoginOtp(email: string): Promise<boolean> {
+    // Generate OTP
+    const otp = await this.otpService.generateOtp(email);
 
-    // Check if user exists
-    let user = await this.usersService.findByEmail(email);
+    // Send OTP via email
+    const sent = await this.otpService.sendOtpEmail(email, otp);
 
-    if (!user) {
-      // Create new user if doesn't exist
-      user = await this.usersService.create({
-        email,
-        name,
-        picture,
-        googleId: id,
-        emailVerified: true, // Google users are verified
-      });
-    } else if (!user.googleId && user.save) {
-      // If user exists but doesn't have a googleId, update it
-      user.googleId = id;
-      await user.save();
+    if (!sent) {
+      this.logger.error(`Failed to send OTP email to ${email}`);
+      throw new Error("Failed to send verification code");
     }
 
-    return user;
+    return true;
   }
 
-  async login(user: User) {
-    const payload = { email: user.email, sub: user._id?.toString() || "" };
-    return {
-      token: this.jwtService.sign(payload),
-      user: this.formatUserResponse(user),
-    };
-  }
-
-  async getUserProfile(userId: string) {
-    const user = await this.usersService.findById(userId);
-    if (!user) {
-      return null;
-    }
-
-    return this.formatUserResponse(user);
-  }
-
-  // Email OTP authentication methods
-  async sendLoginOtp(email: string): Promise<{ success: boolean }> {
-    // Generate and send OTP
-    await this.otpService.generateOtp(email);
-    return { success: true };
-  }
-
+  /**
+   * Verify OTP and login the user
+   */
   async verifyOtpAndLogin(
     email: string,
     otp: string,
     name?: string
-  ): Promise<OtpVerificationResult> {
+  ): Promise<{
+    success: boolean;
+    message?: string;
+    token?: string;
+    user?: any;
+  }> {
     // Verify OTP
-    const isValid = await this.otpService.verifyOtp(email, otp);
+    const isValid = this.otpService.verifyOtp(email, otp);
 
     if (!isValid) {
-      return { success: false, message: "Invalid or expired code" };
+      return {
+        success: false,
+        message: "Invalid or expired verification code",
+      };
     }
 
-    // Create or update user
-    const user = await this.usersService.createOrUpdateWithEmail(
-      email,
-      name || ""
-    );
+    // Find or create user
+    let user = await this.userModel.findOne({ email: email.toLowerCase() });
+
+    // Create new user if not found
+    if (!user) {
+      user = await this.userModel.create({
+        email: email.toLowerCase(),
+        name: name || email.split("@")[0], // Use part of email as name if not provided
+        emailVerified: true,
+      });
+    } else if (!user.emailVerified) {
+      // Update email verification status
+      user.emailVerified = true;
+      if (user.save) {
+        await user.save();
+      }
+    }
 
     // Generate JWT token
-    const loginResult = await this.login(user);
+    const token = this.generateToken(user);
+
     return {
       success: true,
-      token: loginResult.token,
-      user: loginResult.user,
+      token,
+      user: {
+        id: user._id,
+        email: user.email,
+        name: user.name,
+        picture: user.picture,
+      },
     };
   }
 
-  // Helper method to format user response
-  private formatUserResponse(user: User) {
+  /**
+   * Generate JWT token for a user
+   */
+  generateToken(user: UserDocument): string {
+    const payload = {
+      userId: user._id,
+      email: user.email,
+    };
+
+    return this.jwtService.sign(payload);
+  }
+
+  /**
+   * Get user profile by ID
+   */
+  async getUserProfile(userId?: string): Promise<any> {
+    if (!userId) {
+      throw new UnauthorizedException("User ID is required");
+    }
+
+    const user = await this.userModel.findById(userId);
+
+    if (!user) {
+      throw new UnauthorizedException("User not found");
+    }
+
     return {
-      id: user._id?.toString() || "",
+      id: user._id,
       email: user.email,
       name: user.name,
       picture: user.picture,
+      emailVerified: user.emailVerified,
       preferredProvider: user.preferredProvider,
+      llmKeys: user.llmKeys?.length || 0,
     };
   }
 }

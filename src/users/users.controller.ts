@@ -11,16 +11,24 @@ import {
   Req,
   UseGuards,
 } from "@nestjs/common";
+import { Request } from "express";
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard";
 import { UsersService } from "./users.service";
+
+// Define a type for request with user
+interface AuthenticatedRequest extends Request {
+  user?: {
+    userId?: string;
+  };
+}
 
 @Controller("user")
 @UseGuards(JwtAuthGuard)
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
-  @Get()
-  async getCurrentUser(@Req() req) {
+  @Get("me")
+  async getCurrentUser(@Req() req: AuthenticatedRequest) {
     try {
       const user = await this.usersService.findById(req.user.userId);
       if (!user) {
@@ -43,7 +51,7 @@ export class UsersController {
   }
 
   @Get("llm-keys")
-  async getUserLLMKeys(@Req() req) {
+  async getUserLLMKeys(@Req() req: AuthenticatedRequest) {
     try {
       const keys = await this.usersService.getUserLLMKeys(req.user.userId);
       return keys;
@@ -56,7 +64,10 @@ export class UsersController {
   }
 
   @Post("llm-keys")
-  async addLLMKey(@Req() req, @Body() body: { provider: string; key: string }) {
+  async addLLMKey(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { provider: string; key: string }
+  ) {
     try {
       if (!body.provider || !body.key) {
         throw new HttpException(
@@ -81,7 +92,10 @@ export class UsersController {
   }
 
   @Delete("llm-keys/:id")
-  async deleteLLMKey(@Req() req, @Param("id") keyId: string) {
+  async deleteLLMKey(
+    @Req() req: AuthenticatedRequest,
+    @Param("id") keyId: string
+  ) {
     try {
       await this.usersService.removeLLMKey(req.user.userId, keyId);
       return { success: true };
@@ -95,7 +109,7 @@ export class UsersController {
 
   @Put("preferred-provider")
   async updatePreferredProvider(
-    @Req() req,
+    @Req() req: AuthenticatedRequest,
     @Body() body: { provider: string }
   ) {
     try {

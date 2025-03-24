@@ -2,7 +2,11 @@ import { Prop, Schema, SchemaFactory } from "@nestjs/mongoose";
 import * as crypto from "crypto";
 import { Document, SaveOptions, Types } from "mongoose";
 
-export interface UserDocument extends User, Document {}
+// Define properly typed UserDocument that merges Document and User interfaces
+export type UserDocument = User &
+  Document<any, any, User> & {
+    save(options?: SaveOptions): Promise<UserDocument>;
+  };
 
 @Schema({ timestamps: true })
 export class LLMKey {
@@ -50,8 +54,9 @@ export class User {
   @Prop({ type: [LLMKeySchema], default: [] })
   llmKeys: LLMKey[];
 
-  // Document methods that might be available
-  save?(options?: SaveOptions): Promise<this>;
+  // Document methods - we're declaring this at the class level
+  // but the actual implementation comes from mongoose
+  save?(options?: SaveOptions): Promise<UserDocument>;
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);

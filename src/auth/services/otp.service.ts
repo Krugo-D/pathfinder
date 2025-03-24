@@ -10,112 +10,115 @@ export class OtpService {
   private transporter: nodemailer.Transporter;
 
   constructor(private readonly configService: ConfigService) {
-    // Initialize email transporter (using a testing account by default)
-    this.initializeTransporter();
+    // For development, use Ethereal for testing emails
+    this.setupEmailTransport();
   }
 
-  private async initializeTransporter() {
-    // Check if we have SMTP settings in the environment
-    const host = this.configService.get<string>("SMTP_HOST");
-    const port = this.configService.get<number>("SMTP_PORT");
-    const user = this.configService.get<string>("SMTP_USER");
-    const pass = this.configService.get<string>("SMTP_PASS");
-
-    if (host && port && user && pass) {
-      // Use provided SMTP settings
+  private async setupEmailTransport() {
+    if (process.env.NODE_ENV === "production") {
+      // Production email setup (e.g., SMTP service)
       this.transporter = nodemailer.createTransport({
-        host,
-        port,
-        secure: port === 465, // true for 465, false for other ports
-        auth: { user, pass },
+        host: this.configService.get<string>("SMTP_HOST"),
+        port: parseInt(this.configService.get<string>("SMTP_PORT") || "587"),
+        secure: this.configService.get<string>("SMTP_SECURE") === "true",
+        auth: {
+          user: this.configService.get<string>("SMTP_USER"),
+          pass: this.configService.get<string>("SMTP_PASS"),
+        },
       });
     } else {
-      // Create a test account on Ethereal for development
-      try {
-        const testAccount = await nodemailer.createTestAccount();
-        this.transporter = nodemailer.createTransport({
-          host: "smtp.ethereal.email",
-          port: 587,
-          secure: false,
-          auth: {
-            user: testAccount.user,
-            pass: testAccount.pass,
-          },
-        });
-        this.logger.log(`Using test email account: ${testAccount.user}`);
-      } catch (error) {
-        this.logger.error("Failed to create test email account", error);
-      }
+      // Development email setup (Ethereal)
+      const testAccount = await nodemailer.createTestAccount();
+      this.transporter = nodemailer.createTransport({
+        host: "smtp.ethereal.email",
+        port: 587,
+        secure: false,
+        auth: {
+          user: testAccount.user,
+          pass: testAccount.pass,
+        },
+      });
+      this.logger.log(`Using test email account: ${testAccount.user}`);
     }
   }
 
-  // Generate a new OTP for the given email
+  /**
+   * Generate and store a new OTP for the given email
+   */
   async generateOtp(email: string): Promise<string> {
     // Generate a 6-digit OTP
     const otp = crypto.randomInt(100000, 999999).toString();
 
-    // Store the OTP with an expiration time (10 minutes)
+    // Store OTP with expiration (15 minutes)
     const expires = new Date();
-    expires.setMinutes(expires.getMinutes() + 10);
-    this.otpStore.set(email, { otp, expires });
+    expires.setMinutes(expires.getMinutes() + 15);
 
-    // Send the OTP via email
-    await this.sendOtpEmail(email, otp);
+    this.otpStore.set(email.toLowerCase(), { otp, expires });
 
     return otp;
   }
 
-  // Verify the OTP for the given email
-  async verifyOtp(email: string, otp: string): Promise<boolean> {
-    const storedData = this.otpStore.get(email);
+  /**
+   * Verify the provided OTP for the given email
+   */
+  verifyOtp(email: string, providedOtp: string): boolean {
+    const normalizedEmail = email.toLowerCase();
+    const storedData = this.otpStore.get(normalizedEmail);
 
-    // Check if OTP exists and hasn't expired
-    if (!storedData || new Date() > storedData.expires) {
+    // Check if OTP exists and is valid
+    if (!storedData) {
       return false;
     }
 
-    // Verify the OTP
-    const isValid = storedData.otp === otp;
+    // Check if OTP has expired
+    if (new Date() > storedData.expires) {
+      this.otpStore.delete(normalizedEmail);
+      return false;
+    }
 
-    // Remove the OTP after verification (whether successful or not)
+    // Check if OTP matches
+    const isValid = storedData.otp === providedOtp;
+
+    // Remove OTP after verification (one-time use only)
     if (isValid) {
-      this.otpStore.delete(email);
+      this.otpStore.delete(normalizedEmail);
     }
 
     return isValid;
   }
 
-  // Send OTP via email
-  private async sendOtpEmail(email: string, otp: string): Promise<void> {
+  /**
+   * Send OTP email to the user
+   */
+  async sendOtpEmail(email: string, otp: string): Promise<boolean> {
     try {
-      const info: nodemailer.SentMessageInfo = await this.transporter.sendMail({
-        from: '"Pathfinder" <auth@pathfinder.ai>',
+      const mailOptions = {
+        from: '"Pathfinder AI" <auth@pathfinder.ai>',
         to: email,
-        subject: "Your Pathfinder Login Code",
-        text: `Your verification code is: ${otp}\nIt will expire in 10 minutes.`,
+        subject: "Your Verification Code",
+        text: `Your verification code is: ${otp}. It will expire in 15 minutes.`,
         html: `
-          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-            <h2 style="color: #4F46E5;">Your Pathfinder Login Code</h2>
-            <p>Use the following code to complete your login:</p>
-            <div style="background-color: #f4f4f8; padding: 12px 20px; font-size: 24px; font-weight: bold; text-align: center; margin: 20px 0; letter-spacing: 4px; border-radius: 4px;">
-              ${otp}
-            </div>
-            <p>This code will expire in 10 minutes.</p>
-            <p style="font-size: 12px; color: #666; margin-top: 30px;">
-              If you didn't request this code, you can safely ignore this email.
-            </p>
+          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+            <h1 style="color: #4f46e5;">Pathfinder AI</h1>
+            <p>Your verification code is:</p>
+            <h2 style="font-size: 32px; font-weight: bold; letter-spacing: 5px; margin: 20px 0; padding: 10px; background-color: #f3f4f6; text-align: center; border-radius: 5px;">${otp}</h2>
+            <p>This code will expire in 15 minutes. If you didn't request this code, you can ignore this email.</p>
           </div>
         `,
-      });
+      };
 
-      // For development, log the preview URL to check the email
-      if (info.messageId && process.env.NODE_ENV !== "production") {
-        this.logger.log(`Email sent: ${info.messageId}`);
+      const info = await this.transporter.sendMail(mailOptions);
+      this.logger.log(`Email sent: ${info.messageId}`);
+
+      // For development, log preview URL
+      if (process.env.NODE_ENV !== "production") {
         this.logger.log(`Preview URL: ${nodemailer.getTestMessageUrl(info)}`);
       }
+
+      return true;
     } catch (error) {
-      this.logger.error(`Failed to send OTP email to ${email}`, error);
-      throw new Error("Failed to send verification email");
+      this.logger.error(`Failed to send email: ${error.message}`);
+      return false;
     }
   }
 }

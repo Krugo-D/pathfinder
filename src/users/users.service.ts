@@ -191,7 +191,7 @@ export class UsersService {
       }
 
       return user;
-    } catch (error) {
+    } catch (error: any) {
       throw new Error(`Failed to update user: ${error.message}`);
     }
   }
@@ -224,7 +224,12 @@ export class UsersService {
   async updateUserProfileWithProvider(
     userId: string,
     provider: string,
-    profileData: any
+    profileData: {
+      email?: string;
+      name?: string;
+      picture?: string;
+      id?: string;
+    }
   ): Promise<User> {
     const user = await this.findById(userId);
     if (!user) {

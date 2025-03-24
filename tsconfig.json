@@ -13,9 +13,9 @@
     "incremental": true,
     "skipLibCheck": true,
     
-    // Type checking settings (relaxed for development)
-    "strictNullChecks": false,        // Changed from true to false to allow null/undefined assignments
-    "noImplicitAny": false,           // Allow implicit any types
+    // Type checking settings (balanced approach)
+    "strictNullChecks": false,        // Allow null/undefined assignments for faster development
+    "noImplicitAny": true,            // Warn about implicit any types, but use explicit any where needed
     "strictBindCallApply": false,     // Allow flexible function calls
     "strictFunctionTypes": false,     // Allow more flexible function types
     "strictPropertyInitialization": false, // Allow properties without initialization

@@ -27,7 +27,20 @@ interface RouterRequest {
     temperature?: number;
     stream?: boolean;
     preferredProvider?: string;
+    apiKey?: string;
   };
+}
+
+// Define the interface for the router result we want to use in controllers
+interface RouterResult {
+  model: string;
+  usage: {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+  };
+  response: string;
+  cost: number;
 }
 
 // Define the legacy request interface with proper properties
@@ -94,10 +107,14 @@ export class RouterController {
   @Post("route")
   @UseGuards(JwtAuthGuard)
   async userRouteRequest(
-    @Req() req: any,
+    @Req() req: TypedRequest,
     @Body() request: RouterRequest
   ): Promise<RouteResponse> {
-    const userId = req.user.userId;
+    const userId = req.user?.userId;
+    if (!userId) {
+      throw new UnauthorizedException("User ID is required");
+    }
+
     const { prompt, userContext, options } = request;
     const preferredProvider = options?.preferredProvider;
 
@@ -269,7 +286,7 @@ export class RouterController {
     }
 
     // Use the router service to route the request
-    const routerResult = await this.routerService.routeRequest({
+    const serviceResult = await this.routerService.routeRequest({
       prompt,
       maxTokens,
       temperature,
@@ -277,16 +294,29 @@ export class RouterController {
       isSensitive,
     });
 
+    // Create a proper RouterResult object with correct data shape
+    const routerResult: RouterResult = {
+      model: serviceResult.model,
+      usage: {
+        promptTokens: serviceResult.usage.inputTokens,
+        completionTokens: serviceResult.usage.outputTokens,
+        totalTokens:
+          serviceResult.usage.inputTokens + serviceResult.usage.outputTokens,
+      },
+      response: serviceResult.response,
+      cost: serviceResult.usage.actualCost,
+    };
+
     // Convert the router result to the legacy format
     const response: LegacyRouterResponse = {
       result: routerResult.response,
       model: routerResult.model,
       tokens: {
-        prompt: routerResult.usage?.promptTokens || 0,
-        completion: routerResult.usage?.completionTokens || 0,
-        total: routerResult.usage?.totalTokens || 0,
+        prompt: routerResult.usage.promptTokens,
+        completion: routerResult.usage.completionTokens,
+        total: routerResult.usage.totalTokens,
       },
-      cost: routerResult.cost || 0,
+      cost: routerResult.cost,
       customerId: customer.customerId,
     };
 
