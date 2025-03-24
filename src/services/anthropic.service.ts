@@ -17,7 +17,7 @@ export class AnthropicService implements LLMProvider {
     prompt: string,
     maxTokens?: number,
     temperature?: number,
-    apiKey?: string
+    apiKey?: string | null
   ): Promise<LLMResponse> {
     try {
       // Create a client instance with the provided API key or fallback to default

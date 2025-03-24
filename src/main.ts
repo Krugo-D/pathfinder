@@ -14,7 +14,21 @@ async function bootstrap() {
   });
 
   // Enable CORS
-  app.enableCors();
+  app.enableCors({
+    origin: [
+      "http://localhost:3001", // Frontend dev server
+      "http://localhost:5173", // Vite default port
+      "https://pathfinder-chat.vercel.app", // Production frontend
+    ],
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    credentials: true,
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+      "X-Requested-With",
+      "X-API-KEY",
+    ],
+  });
 
   // Serve static files from public folder
   app.useStaticAssets(join(__dirname, "..", "public"));

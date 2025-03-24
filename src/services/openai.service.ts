@@ -20,10 +20,10 @@ export class OpenAIService implements LLMProvider {
 
   async generateCompletion(
     prompt: string,
-    maxTokens: number = 500,
-    temperature: number = 0.7,
-    model: string = "gpt-3.5-turbo",
-    apiKey?: string
+    maxTokens?: number,
+    temperature?: number,
+    model?: string,
+    apiKey?: string | null
   ): Promise<{ text: string; usage: any; model?: string }> {
     // Use provided API key or fallback to default
     const key = apiKey || this.defaultApiKey;
@@ -45,8 +45,11 @@ export class OpenAIService implements LLMProvider {
       // Create a new OpenAI client instance with the API key
       const openai = new OpenAI({ apiKey: key });
 
+      // Set default model if not provided
+      const useModel = model || "gpt-3.5-turbo";
+
       const completion = await openai.chat.completions.create({
-        model,
+        model: useModel,
         messages: [{ role: "user", content: prompt }],
         max_tokens: maxTokens,
         temperature,
@@ -57,9 +60,13 @@ export class OpenAIService implements LLMProvider {
         usage: completion.usage,
         model: completion.model,
       };
-    } catch (error) {
-      this.logger.error(`Error calling OpenAI API: ${error.message}`);
-      throw new Error(`Failed to generate completion: ${error.message}`);
+    } catch (error: any) {
+      this.logger.error(
+        `Error calling OpenAI API: ${error?.message || "Unknown error"}`
+      );
+      throw new Error(
+        `Failed to generate completion: ${error?.message || "Unknown error"}`
+      );
     }
   }
 

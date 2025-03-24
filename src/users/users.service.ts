@@ -45,7 +45,14 @@ export class UsersService {
       // User exists, update emailVerified to true if it's not already
       if (!user.emailVerified) {
         user.emailVerified = true;
-        await user.save();
+        if (typeof user.save === "function") {
+          await user.save();
+        } else {
+          await this.userModel.updateOne(
+            { _id: user._id },
+            { emailVerified: true }
+          );
+        }
       }
       return user;
     }
@@ -92,9 +99,20 @@ export class UsersService {
       throw new Error("User not found");
     }
 
-    user.llmKeys = user.llmKeys.filter((key) => key._id.toString() !== keyId);
+    user.llmKeys = user.llmKeys.filter((key) => {
+      if (!key._id) return true;
+      return key._id.toString() !== keyId;
+    });
 
-    return user.save();
+    if (typeof user.save === "function") {
+      return user.save();
+    } else {
+      await this.userModel.updateOne(
+        { _id: userId },
+        { $set: { llmKeys: user.llmKeys } }
+      );
+      return user;
+    }
   }
 
   async updatePreferredProvider(
@@ -185,8 +203,11 @@ export class UsersService {
       throw new Error(`User with ID ${userId} not found`);
     }
 
-    // Filter out the key to delete
-    user.llmKeys = user.llmKeys.filter((key) => key._id?.toString() !== keyId);
+    // Filter out the key to be deleted, checking for undefined _id
+    user.llmKeys = user.llmKeys.filter((key) => {
+      if (!key._id) return true;
+      return key._id.toString() !== keyId;
+    });
 
     // Save the changes
     if (user.save) {
@@ -197,5 +218,36 @@ export class UsersService {
         { $set: { llmKeys: user.llmKeys } }
       );
     }
+  }
+
+  // Fix updateUserProfileWithProvider method
+  async updateUserProfileWithProvider(
+    userId: string,
+    provider: string,
+    profileData: any
+  ): Promise<User> {
+    const user = await this.findById(userId);
+    if (!user) {
+      throw new Error(`User with ID ${userId} not found`);
+    }
+
+    // Update user data
+    if (profileData.email) user.email = profileData.email;
+    if (profileData.name) user.name = profileData.name;
+    if (profileData.picture) user.picture = profileData.picture;
+
+    // Update provider-specific IDs
+    if (provider === "google" && profileData.id) {
+      user.googleId = profileData.id;
+    }
+
+    // Save the user
+    if (user.save) {
+      await user.save();
+    } else {
+      await this.userModel.updateOne({ _id: userId }, user);
+    }
+
+    return user;
   }
 }

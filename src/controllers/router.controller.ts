@@ -29,13 +29,29 @@ interface RouterRequest {
   };
 }
 
-// Legacy interfaces for backwards compatibility
+// Define the legacy request interface with proper properties
 interface LegacyRouterRequest {
   prompt: string;
-  originalModel?: string;
+  userContext?: string;
+  options?: any;
+  apiKey?: string;
   maxTokens?: number;
   temperature?: number;
+  originalModel?: string;
   isSensitive?: boolean;
+}
+
+// Define the legacy response interface with appropriate fields
+interface LegacyRouterResponse {
+  result: string;
+  model: string;
+  tokens: {
+    prompt: number;
+    completion: number;
+    total: number;
+  };
+  cost: number;
+  customerId?: string;
 }
 
 interface RouteResponse {
@@ -52,20 +68,6 @@ interface RouteResponse {
     confidence: number;
     reasoning: string;
   };
-}
-
-interface LegacyRouterResponse {
-  model: string;
-  response: string;
-  usage: {
-    promptTokens: number;
-    completionTokens: number;
-    totalTokens: number;
-    originalCost: number;
-    actualCost: number;
-    savings: number;
-  };
-  reason?: string;
 }
 
 @Controller()
@@ -259,7 +261,7 @@ export class RouterController {
     }
 
     // Use the router service to route the request
-    const result = await this.routerService.routeRequest({
+    const routerResult = await this.routerService.routeRequest({
       prompt,
       maxTokens,
       temperature,
@@ -267,11 +269,20 @@ export class RouterController {
       isSensitive,
     });
 
-    // Add customerId to the result for tracking purposes
-    return {
-      ...result,
-      customer: customer.customerId,
+    // Convert the router result to the legacy format
+    const response: LegacyRouterResponse = {
+      result: routerResult.response,
+      model: routerResult.model,
+      tokens: {
+        prompt: routerResult.usage?.promptTokens || 0,
+        completion: routerResult.usage?.completionTokens || 0,
+        total: routerResult.usage?.totalTokens || 0,
+      },
+      cost: routerResult.cost || 0,
+      customerId: customer.customerId,
     };
+
+    return response;
   }
 
   private calculateCost(
@@ -296,20 +307,26 @@ export class RouterController {
     );
   }
 
-  // Handle legacy API routes for compatibility
+  // Fix the legacyRoutePrompt method
   @Post("/api/route")
   async legacyRoutePrompt(
     @Body() request: LegacyRouterRequest,
     @Req() req: any
   ): Promise<LegacyRouterResponse> {
     try {
-      const { prompt, userContext, options } = request;
-      let apiKey = request.apiKey;
+      const { prompt } = request;
+      const userContext = request.userContext;
+      const options = request.options || {};
+      let apiKey = request.apiKey || undefined;
 
       // Legacy auth - try to get API key from the Authorization header
-      if (!apiKey) {
+      if (!apiKey && req.headers && req.headers.authorization) {
         const authHeader = req.headers.authorization;
-        if (authHeader && authHeader.startsWith("Bearer ")) {
+        if (
+          authHeader &&
+          typeof authHeader === "string" &&
+          authHeader.startsWith("Bearer ")
+        ) {
           apiKey = authHeader.slice(7).trim() || undefined;
         }
       }
@@ -320,7 +337,7 @@ export class RouterController {
         userContext,
         options: {
           ...options,
-          apiKey: apiKey || undefined,
+          apiKey,
         },
       };
 
@@ -329,13 +346,11 @@ export class RouterController {
 
       // Get customer ID from the request
       const customerId = req.user?.userId || "anonymous";
-      const customer =
-        await this.customerService.getOrCreateCustomer(customerId);
 
-      // Format in legacy response structure
+      // Return response with customer ID
       return {
         ...response,
-        customerId: customer.customerId,
+        customerId,
       };
     } catch (error) {
       // Handle errors
