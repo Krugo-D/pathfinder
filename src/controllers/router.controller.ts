@@ -3,24 +3,57 @@ import {
   Controller,
   Headers,
   Post,
+  Req,
   UnauthorizedException,
+  UseGuards,
 } from "@nestjs/common";
+import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard";
+import { AnthropicService } from "../services/anthropic.service";
 import { CustomerService } from "../services/customer.service";
 import { ModelRegistryService } from "../services/model-registry.service";
 import { OpenAIService } from "../services/openai.service";
 import { RouterService } from "../services/router.service";
 import { TokenCounterService } from "../services/token-counter.service";
 import { VeniceService } from "../services/venice.service";
+import { UsersService } from "../users/users.service";
 
 interface RouterRequest {
   prompt: string;
-  originalModel: string;
+  userContext?: string;
+  options?: {
+    maxTokens?: number;
+    temperature?: number;
+    stream?: boolean;
+    preferredProvider?: string;
+  };
+}
+
+// Legacy interfaces for backwards compatibility
+interface LegacyRouterRequest {
+  prompt: string;
+  originalModel?: string;
   maxTokens?: number;
   temperature?: number;
   isSensitive?: boolean;
 }
 
-interface RouterResponse {
+interface RouteResponse {
+  result: string;
+  model: string;
+  tokens: {
+    prompt: number;
+    completion: number;
+    total: number;
+  };
+  cost: number;
+  routingData?: {
+    selectedModel: string;
+    confidence: number;
+    reasoning: string;
+  };
+}
+
+interface LegacyRouterResponse {
   model: string;
   response: string;
   usage: {
@@ -34,7 +67,7 @@ interface RouterResponse {
   reason?: string;
 }
 
-@Controller("router")
+@Controller()
 export class RouterController {
   constructor(
     private readonly openaiService: OpenAIService,
@@ -42,88 +75,153 @@ export class RouterController {
     private readonly veniceService: VeniceService,
     private readonly modelRegistryService: ModelRegistryService,
     private readonly routerService: RouterService,
-    private readonly customerService: CustomerService
+    private readonly customerService: CustomerService,
+    private readonly usersService: UsersService,
+    private readonly anthropicService: AnthropicService
   ) {}
 
   @Post("route")
-  async routeRequest(@Body() request: RouterRequest): Promise<RouterResponse> {
-    const { prompt, originalModel } = request;
+  @UseGuards(JwtAuthGuard)
+  async userRouteRequest(
+    @Req() req: any,
+    @Body() request: RouterRequest
+  ): Promise<RouteResponse> {
+    const userId = req.user.userId;
+    const { prompt, userContext, options } = request;
+    const preferredProvider = options?.preferredProvider;
 
-    // Analyze the prompt using the model registry to determine best model
-    const routingDecision = await this.modelRegistryService.getModelForPrompt(
-      prompt,
-      originalModel
-    );
-
-    // Count tokens for cost analysis
-    const promptTokens = this.tokenCounterService.countTokens(prompt);
-
-    let response: string;
-    let completionTokens: number;
-    let originalCost: number;
-    let actualCost: number;
-
-    // Route to appropriate service based on model decision
-    if (routingDecision.model.toLowerCase() === "venice") {
-      const veniceResponse =
-        await this.veniceService.generateCompletion(prompt);
-      response = veniceResponse.text;
-      completionTokens = this.tokenCounterService.countTokens(response);
-
-      // Calculate costs
-      originalCost = this.calculateCost(
-        promptTokens,
-        completionTokens,
-        originalModel
-      );
-      actualCost = this.calculateCost(promptTokens, completionTokens, "venice");
-    } else {
-      // Default to OpenAI
-      const openaiResponse = await this.openaiService.generateCompletion(
-        prompt,
-        undefined,
-        undefined,
-        originalModel === "gpt-4" ? "gpt-3.5-turbo" : originalModel
-      );
-      response = openaiResponse.text;
-      completionTokens = this.tokenCounterService.countTokens(response);
-
-      // Calculate costs
-      originalCost = this.calculateCost(
-        promptTokens,
-        completionTokens,
-        originalModel
-      );
-      actualCost = this.calculateCost(
-        promptTokens,
-        completionTokens,
-        originalModel === "gpt-4" ? "gpt-3.5-turbo" : originalModel
-      );
-    }
-
-    const totalTokens = promptTokens + completionTokens;
-    const savings = originalCost - actualCost;
-
-    return {
-      model: routingDecision.model,
-      response,
-      usage: {
-        promptTokens,
-        completionTokens,
-        totalTokens,
-        originalCost,
-        actualCost,
-        savings,
+    // Default response structure
+    const responseData: RouteResponse = {
+      result: "",
+      model: "",
+      tokens: {
+        prompt: 0,
+        completion: 0,
+        total: 0,
       },
-      reason: routingDecision.reason,
+      cost: 0,
     };
+
+    try {
+      // Count prompt tokens
+      const promptTokens = this.tokenCounterService.countTokens(prompt);
+      responseData.tokens.prompt = promptTokens;
+
+      // Determine the best model for this prompt
+      const routingResult = await this.modelRegistryService.analyzePrompt(
+        prompt,
+        userContext
+      );
+
+      // If user has a preferred provider, try to use it
+      let selectedProvider = routingResult.provider;
+      if (preferredProvider) {
+        // Check if user has the preferred provider key
+        const hasKey = await this.usersService.getLLMKeyByProvider(
+          userId,
+          preferredProvider
+        );
+        if (hasKey) {
+          selectedProvider = preferredProvider;
+        }
+      }
+
+      // Get the API key for the selected provider
+      const apiKey = await this.usersService.getLLMKeyByProvider(
+        userId,
+        selectedProvider
+      );
+
+      // If no API key for the selected provider, try to fall back to another provider
+      if (!apiKey) {
+        // Check for any available API keys
+        const userKeys = await this.usersService.getUserLLMKeys(userId);
+        if (userKeys.length === 0) {
+          throw new UnauthorizedException(
+            "No API keys configured. Please add an API key in your settings."
+          );
+        }
+
+        // Use the first available provider
+        selectedProvider = userKeys[0].provider;
+        const fallbackKey = await this.usersService.getLLMKeyByProvider(
+          userId,
+          selectedProvider
+        );
+
+        if (!fallbackKey) {
+          throw new UnauthorizedException(
+            "Unable to access API keys. Please contact support."
+          );
+        }
+      }
+
+      // Generate completion based on the selected provider
+      let result = "";
+      let completionTokens = 0;
+      let modelName = "";
+
+      if (selectedProvider === "openai") {
+        const openAIResponse = await this.openaiService.generateCompletion(
+          prompt,
+          options?.maxTokens,
+          options?.temperature,
+          routingResult.model,
+          apiKey
+        );
+        result = openAIResponse.text;
+        modelName = openAIResponse.model || routingResult.model;
+      } else if (selectedProvider === "anthropic") {
+        const anthropicResponse =
+          await this.anthropicService.generateCompletion(
+            prompt,
+            options?.maxTokens,
+            options?.temperature,
+            apiKey
+          );
+        result = anthropicResponse.text;
+        modelName = anthropicResponse.model || "claude-3";
+      } else if (selectedProvider === "google") {
+        // Implement Google model integration
+        result = "Google model integration is coming soon.";
+        modelName = "gemini-pro";
+      } else {
+        throw new Error(`Unsupported provider: ${selectedProvider}`);
+      }
+
+      // Count completion tokens
+      completionTokens = this.tokenCounterService.countTokens(result);
+
+      // Update response data
+      responseData.result = result;
+      responseData.model = modelName;
+      responseData.tokens.completion = completionTokens;
+      responseData.tokens.total = promptTokens + completionTokens;
+      responseData.cost = this.calculateCost(
+        promptTokens,
+        completionTokens,
+        modelName
+      );
+      responseData.routingData = {
+        selectedModel: modelName,
+        confidence: routingResult.confidence || 0.8,
+        reasoning:
+          routingResult.explanation || "Selected based on content analysis",
+      };
+
+      return responseData;
+    } catch (error) {
+      // Log the error
+      console.error("Error routing request:", error);
+      throw error;
+    }
   }
 
-  @Post("complete")
+  @Post("router/complete")
   async businessRouteRequest(
     @Headers("x-api-key") apiKey: string,
-    @Body() request: RouterRequest
-  ): Promise<any> {
+    @Body() request: LegacyRouterRequest
+  ): Promise<LegacyRouterResponse> {
     // Authenticate the business by API key
     if (!apiKey) {
       throw new UnauthorizedException("API key is required");
@@ -184,6 +282,8 @@ export class RouterController {
     const costs: Record<string, { inputRate: number; outputRate: number }> = {
       "gpt-4": { inputRate: 0.03, outputRate: 0.06 },
       "gpt-3.5-turbo": { inputRate: 0.0015, outputRate: 0.002 },
+      "claude-3-opus": { inputRate: 0.015, outputRate: 0.075 },
+      "claude-3-sonnet": { inputRate: 0.003, outputRate: 0.015 },
       venice: { inputRate: 0.0003, outputRate: 0.0006 },
     };
 

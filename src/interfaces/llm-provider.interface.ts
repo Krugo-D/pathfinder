@@ -5,13 +5,15 @@ export interface LLMResponse {
     completion_tokens: number;
     total_tokens: number;
   };
+  model?: string;
 }
 
 export interface LLMProvider {
   generateCompletion(
     prompt: string,
     maxTokens?: number,
-    temperature?: number
+    temperature?: number,
+    apiKey?: string
   ): Promise<LLMResponse>;
 
   getModelName(): string;
