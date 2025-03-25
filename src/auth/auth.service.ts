@@ -100,42 +100,49 @@ export class AuthService {
     token: string;
     user: any;
   }> {
-    // Find or create user
-    let user = await this.userModel.findOne({ email: email.toLowerCase() });
+    try {
+      // Find or create user
+      let user = await this.userModel.findOne({ email: email.toLowerCase() });
 
-    // Create new user if not found
-    if (!user) {
-      try {
-        // Create a new user using the model directly as a constructor
-        user = new this.userModel({
+      // Create new user if not found
+      if (!user) {
+        this.logger.log(`Creating new user for email: ${email}`);
+
+        // Define the user document properties
+        const userDoc = {
           email: email.toLowerCase(),
           name: name || email.split("@")[0], // Use part of email as name if not provided
           emailVerified: true,
-        });
+          llmKeys: [],
+        };
 
-        // Save the new user to the database
-        await user.save();
-
-        this.logger.log(`Created new user for email: ${email}`);
-      } catch (error) {
-        this.logger.error(`Error creating user: ${error.message}`);
-        throw new Error(`Failed to create user: ${error.message}`);
+        // Use the model's create method with proper error handling
+        try {
+          user = await this.userModel.create(userDoc);
+          this.logger.log(`Successfully created user with ID: ${user._id}`);
+        } catch (error) {
+          this.logger.error(`MongoDB error creating user: ${error.message}`);
+          throw new Error(`Failed to create user: ${error.message}`);
+        }
       }
+
+      // Generate JWT token
+      const token = this.generateToken(user);
+
+      return {
+        token,
+        user: {
+          id: user._id,
+          email: user.email,
+          name: user.name,
+          picture: user.picture,
+          llmKeys: user.llmKeys || [],
+        },
+      };
+    } catch (error) {
+      this.logger.error(`Error in simpleLogin: ${error.message}`);
+      throw error;
     }
-
-    // Generate JWT token
-    const token = this.generateToken(user);
-
-    return {
-      token,
-      user: {
-        id: user._id,
-        email: user.email,
-        name: user.name,
-        picture: user.picture,
-        llmKeys: user.llmKeys || [],
-      },
-    };
   }
 
   /**
