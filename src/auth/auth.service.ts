@@ -2,7 +2,7 @@ import { Injectable, Logger, UnauthorizedException } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model } from "mongoose";
-import { User, UserDocument } from "../schemas/user.schema";
+import { LLMKey, User, UserDocument } from "../schemas/user.schema";
 import { OtpService } from "./services/otp.service";
 
 @Injectable()
@@ -109,11 +109,11 @@ export class AuthService {
         this.logger.log(`Creating new user for email: ${email}`);
 
         // Define the user document properties
-        const userDoc = {
+        const userDoc: Partial<User> = {
           email: email.toLowerCase(),
           name: name || email.split("@")[0], // Use part of email as name if not provided
           emailVerified: true,
-          llmKeys: [],
+          llmKeys: [] as LLMKey[], // Explicitly type the empty array
         };
 
         // Use the model's create method with proper error handling
