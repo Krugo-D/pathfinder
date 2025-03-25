@@ -90,6 +90,44 @@ export class AuthService {
   }
 
   /**
+   * Simple login functionality without OTP verification
+   * Finds or creates a user with the given email and generates a token
+   */
+  async simpleLogin(
+    email: string,
+    name?: string
+  ): Promise<{
+    token: string;
+    user: any;
+  }> {
+    // Find or create user
+    let user = await this.userModel.findOne({ email: email.toLowerCase() });
+
+    // Create new user if not found
+    if (!user) {
+      user = await this.userModel.create({
+        email: email.toLowerCase(),
+        name: name || email.split("@")[0], // Use part of email as name if not provided
+        emailVerified: true,
+      });
+    }
+
+    // Generate JWT token
+    const token = this.generateToken(user);
+
+    return {
+      token,
+      user: {
+        id: user._id,
+        email: user.email,
+        name: user.name,
+        picture: user.picture,
+        llmKeys: user.llmKeys || [],
+      },
+    };
+  }
+
+  /**
    * Generate JWT token for a user
    */
   generateToken(user: UserDocument): string {

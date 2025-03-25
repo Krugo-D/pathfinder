@@ -18,9 +18,40 @@ class VerifyOtpDto {
   name?: string;
 }
 
+// New DTO for simplified login
+class SimpleLoginDto {
+  email: string;
+  name?: string;
+}
+
 @Controller("auth/email")
 export class EmailAuthController {
   constructor(private readonly authService: AuthService) {}
+
+  // New simplified login endpoint
+  @Post("simple-login")
+  async simpleLogin(@Body() { email, name }: SimpleLoginDto) {
+    try {
+      // Validate email
+      if (!email || !this.isValidEmail(email)) {
+        throw new HttpException("Invalid email format", HttpStatus.BAD_REQUEST);
+      }
+
+      // Create or find user and generate token
+      const result = await this.authService.simpleLogin(email, name);
+
+      return {
+        success: true,
+        token: result.token,
+        user: result.user,
+      };
+    } catch (error) {
+      throw new HttpException(
+        error.message || "Error during login",
+        error.status || HttpStatus.INTERNAL_SERVER_ERROR
+      );
+    }
+  }
 
   @Post("request-otp")
   async requestOtp(@Body() { email }: RequestOtpDto) {
