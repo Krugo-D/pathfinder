@@ -105,11 +105,22 @@ export class AuthService {
 
     // Create new user if not found
     if (!user) {
-      user = await this.userModel.create({
-        email: email.toLowerCase(),
-        name: name || email.split("@")[0], // Use part of email as name if not provided
-        emailVerified: true,
-      });
+      try {
+        // Create a new user using the model directly as a constructor
+        user = new this.userModel({
+          email: email.toLowerCase(),
+          name: name || email.split("@")[0], // Use part of email as name if not provided
+          emailVerified: true,
+        });
+
+        // Save the new user to the database
+        await user.save();
+
+        this.logger.log(`Created new user for email: ${email}`);
+      } catch (error) {
+        this.logger.error(`Error creating user: ${error.message}`);
+        throw new Error(`Failed to create user: ${error.message}`);
+      }
     }
 
     // Generate JWT token
