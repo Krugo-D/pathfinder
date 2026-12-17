@@ -1,5 +1,7 @@
 # Pathfinder
 
+> Side project from March 2025. A prototype, not maintained. The dashboard lives in [pathfinder-fe](https://github.com/Krugo-D/pathfinder-fe).
+
 A smart LLM router that optimizes costs and performance by routing requests to the most appropriate AI model.
 
 ## Features

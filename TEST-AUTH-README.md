@@ -45,7 +45,7 @@ Once the authentication is working:
 
 1. Start the frontend application:
    ```
-   cd /Users/krugo/Code/pathfinder-fe
+   cd pathfinder-fe
    npm run dev
    ```
 

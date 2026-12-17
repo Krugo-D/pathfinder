@@ -13,7 +13,7 @@ Make sure you have:
 
 1. Install dependencies:
    ```
-   cd /Users/krugo/Code/pathfinder
+   cd pathfinder
    npm install
    ```
 
@@ -38,7 +38,7 @@ Make sure you have:
 
 1. Install dependencies:
    ```
-   cd /Users/krugo/Code/pathfinder-fe
+   cd pathfinder-fe
    npm install
    ```
 
